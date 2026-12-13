@@ -14,8 +14,8 @@ async function supaConfig(env){
 async function owner(env,token,config){
  if(typeof token!=='string'||token.length>8192||!/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))return null;
  const {url,key}=config||await supaConfig(env);const headers={apikey:key,Authorization:'Bearer '+token};
- const u=await fetch(url+'/auth/v1/user',{headers,redirect:'error'});if(!u.ok)return null;const user=await u.json();if(user.id!==env.DP_OWNER_UID)return null;
- const role=await fetch(url+'/rest/v1/rpc/erp_is_owner',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:'{}',redirect:'error'});if(!role.ok||await role.json()!==true)return null;return user;
+ const u=await fetch(url+'/auth/v1/user',{headers,redirect:'manual'});if(!u.ok)return null;const user=await u.json();if(user.id!==env.DP_OWNER_UID)return null;
+ const role=await fetch(url+'/rest/v1/rpc/erp_is_owner',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:'{}',redirect:'manual'});if(!role.ok||await role.json()!==true)return null;return user;
 }
 async function asset(env,path){const a=await env.ASSETS.fetch(new Request('https://assets.local'+path));if(!a.ok)return new Response('Brak pliku aplikacji.',{status:404,headers:hdr});return new Response(a.body,{status:200,headers:{...hdr,'Content-Type':a.headers.get('Content-Type')||'application/octet-stream'}});}
 async function readJson(req,max=700000){const text=await req.text();if(text.length>max)throw Error('Zbyt duże żądanie.');return JSON.parse(text);}
@@ -24,7 +24,7 @@ async function bridge(env,user,method,args){
  const nonce=hex(crypto.getRandomValues(new Uint8Array(16)));const payload=JSON.stringify({v:1,uid:user.id,ts:Date.now(),nonce,method,args});const key=await crypto.subtle.importKey('raw',enc.encode(env.DP_BRIDGE_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);const sig=hex(await crypto.subtle.sign('HMAC',key,enc.encode(payload)));
  const url=env.DP_GAS_URL+'?dpbridge=v1';let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload,sig}),redirect:'manual'});
  // ContentService odsyła do jednorazowego URL; nigdy nie powtarzamy POST.
- if([301,302,303].includes(r.status)){const target=new URL(r.headers.get('Location')||'https://invalid.local');if(target.protocol!=='https:'||target.hostname!=='script.googleusercontent.com'||target.username||target.password||target.port)throw Error('Google nie udostępnił mostu. Sprawdź wdrożenie.');r=await fetch(target,{method:'GET',redirect:'error'});}
+ if([301,302,303].includes(r.status)){const target=new URL(r.headers.get('Location')||'https://invalid.local');if(target.protocol!=='https:'||target.hostname!=='script.googleusercontent.com'||target.username||target.password||target.port)throw Error('Google nie udostępnił mostu. Sprawdź wdrożenie.');r=await fetch(target,{method:'GET',redirect:'manual'});}
  if(!r.ok)throw Error('Google HTTP '+r.status+'. Nie ponawiaj zapisu bez sprawdzenia danych.');let out;try{out=await r.json();}catch{throw Error('Google zwrócił stronę zamiast odpowiedzi mostu. Sprawdź wdrożenie.');}
  if(out.id!==nonce||typeof out.ok!=='boolean')throw Error('Most odrzucił żądanie lub nie potwierdził wyniku. Sprawdź konfigurację i stan danych.');return out;
 }
@@ -37,7 +37,7 @@ export default {async fetch(req,env){
  if(req.method==='POST'&&p==='/auth/logout')return json({ok:true},200,{'Set-Cookie':clear});
  if(p==='/auth/login'&&req.method==='POST'){
   configuration(env);const c=await supaConfig(env),b=await readJson(req,8192);if(typeof b.email!=='string'||typeof b.password!=='string'||b.email.length>320||b.password.length>1024)return json({ok:false,error:'Nieprawidłowe dane.'},400);
-  const r=await fetch(c.url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:c.key,'Content-Type':'application/json'},body:JSON.stringify({email:b.email,password:b.password}),redirect:'error'});
+  const r=await fetch(c.url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:c.key,'Content-Type':'application/json'},body:JSON.stringify({email:b.email,password:b.password}),redirect:'manual'});
   if(!r.ok)return json({ok:false,error:'Logowanie odrzucone. Sprawdź dane lub spróbuj później.'},401);const a=await r.json();if(!await owner(env,a.access_token,c))return json({ok:false,error:'Brak uprawnień właściciela.'},403);
   const age=Math.min(3600,Math.max(1,Math.floor(Number(a.expires_in)||3600)-10));return json({ok:true},200,{'Set-Cookie':`dp23_session=${a.access_token}; Path=/; Max-Age=${age}; Secure; HttpOnly; SameSite=Strict`});
  }
